@@ -3,12 +3,11 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [ "main" ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -17,26 +16,55 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
       - name: Extract project
+        run: unzip -q SchoolTimetableAndroid_mobile_build.zip -d extracted
+
+      - name: Fix app build file
         run: |
-          mkdir extracted
-          unzip -q SchoolTimetableAndroid_mobile_build.zip -d extracted
+          APPFILE=$(find extracted -path "*/app/build.gradle.kts" -print -quit)
+          cat > "$APPFILE" <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.example.schooltimetable"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.example.schooltimetable"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
 
       - name: Build APK
         run: |
           PROJECT=$(dirname "$(find extracted -name settings.gradle.kts -print -quit)")
           cd "$PROJECT"
-          gradle assembleDebug
+          gradle --no-daemon assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: school-timetable-apk
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          name: school-timetable-debug-apk
+          path: out/app-debug.apk
+          if-no-files-found: error
